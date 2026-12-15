@@ -1,65 +1,101 @@
 <script setup lang="ts">
-import { defineLocalBusiness, useSchemaOrg } from '#imports'
-
 /**
- * ARCHETYPE: Legal Service / Law Firm
- * BRAND DIRECTION: Professional, Authoritative, Trustworthy.
- * PALETTE: Deep Navy (#1e3a8a), Gold Accents (#b45309), Clean Slate.
+ * Advocates Innovative Lawyers Form - Landing Page
+ * Built with Nuxt 4, Vue 3, and Tailwind CSS v4.
  */
 
 definePageMeta({
   colorMode: 'light'
 })
 
+// --- Data Fetching & Normalization ---
+
 const { data: live } = await useFetch('/api/info.json', {
-  default: () => null
+  default: () => null,
+  // Fallback if the path is slightly different in the environment
+  onResponseError: async () => {
+    const { data: fallback } = await useFetch('api/info.json')
+    if (fallback.value) live.value = fallback.value
+  }
 })
 
-// Single source of truth for business data
-const b = computed(() => live.value)
-
-// Helper: Clean strings for display
-const clean = (val: unknown): string => {
+// Helper to sanitize and normalize inputs
+const clean = (val: any): string => {
   if (typeof val !== 'string') return ''
   const trimmed = val.trim().replace(/\s+/g, ' ')
-  return (trimmed.toLowerCase() === 'n/a' || !trimmed) ? '' : trimmed
+  return (!trimmed || trimmed.toLowerCase() === 'n/a') ? '' : trimmed
 }
 
-// Helper: Format Phone for tel: link
-const formatTel = (phone: string | undefined) => {
-  if (!phone) return ''
-  return `tel:${phone.replace(/\s+/g, '')}`
-}
+const safeArr = <T>(val: any): T[] => Array.isArray(val) ? val : []
 
-// SEO & Metadata
-const businessName = computed(() => clean(b.value?.title) || 'Advocates Innovative Law Firm')
-const city = computed(() => clean(b.value?.complete_address?.city))
-const category = computed(() => clean(b.value?.category) || 'Law Firm')
-const phone = computed(() => clean(b.value?.phone))
-const email = computed(() => b.value?.emails?.[0] || '')
-
-const metaTitle = computed(() => {
-  if (city.value) return `${businessName.value} | ${category.value} in ${city.value}`
-  return `${businessName.value} | ${category.value}`
+const b = computed(() => {
+  const d = live.value || {}
+  return {
+    title: clean(d.title) || 'Advocates Innovative Lawyers Form',
+    category: clean(d.category) || 'Law Firm',
+    categories: safeArr<string>(d.categories),
+    phone: clean(d.phone),
+    address: clean(d.address),
+    city: clean(d.complete_address?.city) || 'Lahore',
+    street: clean(d.complete_address?.street),
+    postalCode: clean(d.complete_address?.postal_code),
+    country: clean(d.complete_address?.country) || 'PK',
+    lat: typeof d.latitude === 'number' ? d.latitude : null,
+    lng: typeof (d.longitude ?? d.longtitude) === 'number' ? (d.longitude ?? d.longtitude) : null,
+    hours: d.open_hours || null,
+    thumbnail: d.thumbnail || '',
+    timezone: d.timezone || 'Asia/Karachi',
+    email: safeArr<string>(d.emails)?.[0] || '',
+    website: clean(d.web_site),
+    images: safeArr<string>(d.images).filter(i => typeof i === 'string' && i.startsWith('http')),
+    reviewsCount: d.review_count || 0,
+    rating: d.review_rating || 0
+  }
 })
 
-const metaDescription = computed(() => {
-  const loc = city.value ? ` based in ${city.value}` : ''
-  return `Expert legal representation with ${businessName.value}. Providing professional ${category.value.toLowerCase()} services${loc}. Contact us at ${phone.value || 'our office'} for legal advocacy.`
-})
+// --- SEO & Metadata ---
+
+const seoTitle = `${b.value.title} | ${b.value.category} in ${b.value.city}`
+const seoDesc = `Expert legal counsel and innovative advocacy at ${b.value.title}. Located in ${b.value.city}, Pakistan. Dedicated to professional excellence and client success.`
 
 useSeoMeta({
-  title: metaTitle,
-  description: metaDescription,
-  ogTitle: metaTitle,
-  ogDescription: metaDescription,
+  title: seoTitle,
+  description: seoDesc,
+  ogTitle: seoTitle,
+  ogDescription: seoDesc,
   ogType: 'website',
   twitterCard: 'summary_large_image',
-  twitterTitle: metaTitle,
-  twitterDescription: metaDescription,
+  twitterTitle: seoTitle,
+  twitterDescription: seoDesc
 })
 
-// Mandatory OG Image Declarations
+useHead({
+  htmlAttrs: {
+    lang: 'en',
+    class: 'scroll-smooth'
+  }
+})
+
+// Structured Data
+useSchemaOrg([
+  defineLocalBusiness({
+    name: b.value.title,
+    address: {
+      streetAddress: b.value.street,
+      addressLocality: b.value.city,
+      postalCode: b.value.postalCode,
+      addressCountry: b.value.country
+    },
+    geo: b.value.lat && b.value.lng ? {
+      latitude: b.value.lat,
+      longitude: b.value.lng
+    } : undefined,
+    telephone: b.value.phone,
+    url: b.value.website || undefined
+  })
+])
+
+// Mandatory OG Images
 defineOgImage(
   'BusinessInfo.takumi',
   {},
@@ -80,60 +116,31 @@ defineOgImage(
   }
 )
 
-// Structured Data
-useSchemaOrg([
-  defineLocalBusiness({
-    '@type': 'LegalService',
-    name: businessName.value,
-    address: {
-      streetAddress: b.value?.complete_address?.street,
-      addressLocality: b.value?.complete_address?.city,
-      addressRegion: b.value?.complete_address?.state,
-      postalCode: b.value?.complete_address?.postal_code,
-      addressCountry: b.value?.complete_address?.country,
-    },
-    geo: b.value?.latitude && (b.value?.longitude || b.value?.longtitude) ? {
-      latitude: b.value.latitude,
-      longitude: b.value.longitude || b.value.longtitude,
-    } : undefined,
-    telephone: phone.value,
-    openingHoursSpecification: Object.entries(b.value?.open_hours || {}).map(([day, times]) => ({
-      dayOfWeek: day,
-      opens: Array.isArray(times) ? times[0]?.split('–')[0] : undefined,
-      closes: Array.isArray(times) ? times[0]?.split('–')[1] : undefined,
-    })),
-  })
-])
+// --- State & Logic ---
 
-useHead({
-  htmlAttrs: {
-    lang: 'en',
-    class: 'scroll-smooth'
-  }
-})
+const isMounted = ref(false)
+const mobileMenuOpen = ref(false)
+const todayDay = ref('')
 
-// Mobile Menu State
-const isMenuOpen = ref(false)
-const toggleMenu = () => { isMenuOpen.value = !isMenuOpen.value }
-const closeMenu = () => { isMenuOpen.value = false }
-
-// Interaction & Lifecycle
-const mounted = ref(false)
-const today = ref('')
 onMounted(() => {
-  mounted.value = true
-  today.value = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(new Date())
-  
+  isMounted.value = true
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+  todayDay.value = days[new Date().getUTCDay()]
+
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeMenu()
+    if (e.key === 'Escape') mobileMenuOpen.value = false
   })
 })
 
-// Navigation & Sections Logic
-const hasHours = computed(() => b.value?.open_hours && Object.keys(b.value.open_hours).length > 0)
-const hasLocation = computed(() => !!(b.value?.latitude && (b.value?.longitude || b.value?.longtitude)))
+const navLinks = [
+  { name: 'About', href: '#about' },
+  { name: 'Services', href: '#services' },
+  { name: 'Location', href: '#location' },
+  { name: 'FAQ', href: '#faq' },
+  { name: 'Contact', href: '#contact' }
+]
 
-// Contact Form State
+// Form State
 const form = reactive({
   name: '',
   email: '',
@@ -141,139 +148,110 @@ const form = reactive({
   message: '',
   website: '' // Honeypot
 })
+
 const submissionStatus = ref<'idle' | 'sending' | 'success' | 'error'>('idle')
-const formErrors = reactive<Record<string, string>>({})
+const formErrors = reactive({
+  name: '',
+  email: '',
+  message: ''
+})
 
-const validateForm = () => {
-  formErrors.name = !form.name.trim() ? 'Name is required' : ''
-  formErrors.email = !/^\S+@\S+\.\S+$/.test(form.email) ? 'Valid email is required' : ''
-  formErrors.message = !form.message.trim() ? 'Message is required' : ''
-  return !Object.values(formErrors).some(e => e !== '')
-}
-
-const handleContactSubmit = () => {
+const handleContact = () => {
+  // Honeypot check
   if (form.website) {
     submissionStatus.value = 'success'
     return
   }
-  
-  if (!validateForm()) return
+
+  // Basic validation
+  formErrors.name = form.name.trim() ? '' : 'Name is required'
+  formErrors.email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email) ? '' : 'Valid email is required'
+  formErrors.message = form.message.trim() ? '' : 'Message is required'
+
+  if (formErrors.name || formErrors.email || formErrors.message) return
 
   submissionStatus.value = 'sending'
-  
-  const subject = encodeURIComponent(`Enquiry from ${form.name} via Website`)
+
+  const subject = encodeURIComponent(`Legal Inquiry from ${form.name.trim()}`)
   const body = encodeURIComponent(
-    `Name: ${form.name}\n` +
-    `Email: ${form.email}\n` +
-    `Phone: ${form.phone || 'Not provided'}\n\n` +
-    `Message:\n${form.message}`
+    `Name: ${form.name.trim()}\n` +
+    `Email: ${form.email.trim()}\n` +
+    `Phone: ${form.phone.trim() || 'Not provided'}\n\n` +
+    `Message:\n${form.message.trim()}`
   )
-  
-  const mailtoUrl = `mailto:${email.value}?subject=${subject}&body=${body}`
+
+  const mailtoUrl = `mailto:${b.value.email || 'advocatesinnovative@gmail.com'}?subject=${subject}&body=${body}`
   
   window.location.href = mailtoUrl
-  submissionStatus.value = 'success'
+  
+  setTimeout(() => {
+    submissionStatus.value = 'success'
+  }, 500)
 }
 
-// Map Configuration
-const googleMapsEmbedUrl = computed(() => {
-  if (!hasLocation.value) return ''
-  const lat = b.value?.latitude
-  const lng = b.value?.longitude || b.value?.longtitude
-  return `https://www.google.com/maps?q=${lat},${lng}&hl=en&z=15&output=embed`
+// Map Helper
+const mapsUrl = computed(() => {
+  if (b.value.lat && b.value.lng) {
+    return `https://www.google.com/maps/embed/v1/view?key=&center=${b.value.lat},${b.value.lng}&zoom=16`
+  }
+  const query = encodeURIComponent(`${b.value.title} ${b.value.address}`)
+  return `https://www.google.com/maps?q=${query}&output=embed`
 })
 
-const directionsUrl = computed(() => {
-  const addr = b.value?.address
-  if (hasLocation.value) {
-    const lat = b.value?.latitude
-    const lng = b.value?.longitude || b.value?.longtitude
-    return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+const externalMapsUrl = computed(() => {
+  if (b.value.lat && b.value.lng) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${b.value.lat},${b.value.lng}`
   }
-  return addr ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr)}` : '#'
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.value.address)}`
 })
 
-// Icons
-const icons = {
-  phone: 'i-lucide-phone',
-  map: 'i-lucide-map-pin',
-  clock: 'i-lucide-clock',
-  mail: 'i-lucide-mail',
-  scale: 'i-lucide-scale',
-  shield: 'i-lucide-shield-check',
-  briefcase: 'i-lucide-briefcase',
-  gavel: 'i-lucide-gavel',
-  check: 'i-lucide-check-circle-2',
-  chevron: 'i-lucide-chevron-right',
-  menu: 'i-lucide-menu',
-  close: 'i-lucide-x'
-}
+// Stock Image Fallbacks (Professional Legal & Lahore Theme)
+const stockHero = "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&q=80&w=2070" // Law library
+const stockConsult = "https://images.unsplash.com/photo-1505664194779-8beaceb93744?auto=format&fit=crop&q=80&w=1000" // Office meeting
+const stockCity = "https://images.unsplash.com/photo-1622547748225-3fc4abd2cca0?auto=format&fit=crop&q=80&w=1000" // Lahore/Pakistan architecture feel
 
-// Features/Services inferred from Law Firm context
-const services = [
-  { title: 'Civil Litigation', desc: 'Expert advocacy in civil disputes and courtroom proceedings.', icon: icons.gavel },
-  { title: 'Corporate Law', desc: 'Comprehensive legal support for businesses and innovative startups.', icon: icons.briefcase },
-  { title: 'Legal Consultation', desc: 'Strategic advice tailored to complex legal challenges.', icon: icons.shield },
-  { title: 'Family Advocacy', desc: 'Compassionate representation for domestic and family matters.', icon: icons.scale }
-]
-
-const faqs = computed(() => {
-  const items = [
-    { q: `Where is ${businessName.value} located?`, a: `We are located at ${b.value?.address || 'our office in Lahore'}.` },
-    { q: 'What are your working hours?', a: `Our office is open from 9:00 AM to 5:00 PM, Monday through Saturday. We are closed on Sundays.` },
-    { q: 'How can I schedule a consultation?', a: `You can reach us via phone at ${phone.value || 'our listed number'} or send us an enquiry through our contact section.` }
-  ]
-  if (b.value?.complete_address?.borough) {
-    items.push({ q: `Which area of Lahore do you serve?`, a: `We are primarily based in ${b.value.complete_address.borough}, serving clients across Lahore.` })
-  }
-  return items
+const galleryImages = computed(() => {
+  const imgs = [...b.value.images]
+  if (b.value.thumbnail) imgs.unshift(b.value.thumbnail)
+  return imgs.slice(0, 9)
 })
 </script>
 
 <template>
-  <div class="min-h-screen font-sans text-slate-900 bg-white selection:bg-blue-100" :style="{
-    '--brand': '#1e3a8a',
-    '--brand-dark': '#172554',
-    '--brand-soft': '#eff6ff',
-    '--brand-ink': '#1e3a8a'
-  }">
-    <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:p-4 focus:bg-white focus:text-(--brand-ink) outline-hidden">
-      Skip to content
-    </a>
-
+  <div class="min-h-dvh bg-white font-sans text-slate-900 selection:bg-amber-100 selection:text-amber-900"
+    style="--brand: #0f172a; --brand-dark: #1e293b; --brand-soft: #f1f5f9; --brand-ink: #b45309;">
+    
     <!-- Header -->
-    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-100">
-      <nav class="max-w-7xl mx-auto px-4 h-18 md:h-20 flex items-center justify-between" aria-label="Main Navigation">
-        <div class="flex items-center gap-2">
-          <span class="text-xl md:text-2xl font-bold tracking-tight text-(--brand-ink)">
-            {{ businessName }}
-          </span>
-        </div>
+    <header class="sticky top-0 z-50 border-b border-slate-100 bg-white/90 backdrop-blur-md">
+      <div class="mx-auto flex h-18 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        <a href="#" class="flex items-center gap-2 group">
+          <div class="flex size-10 items-center justify-center rounded-lg bg-(--brand) text-white transition-transform group-hover:scale-105">
+            <UIcon name="i-lucide-scale" class="size-6" />
+          </div>
+          <span class="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">{{ b.title }}</span>
+        </a>
 
         <!-- Desktop Nav -->
-        <div class="hidden md:flex items-center gap-8">
-          <a href="#about" class="text-sm font-medium hover:text-(--brand-ink) transition-colors">About</a>
-          <a href="#services" class="text-sm font-medium hover:text-(--brand-ink) transition-colors">Services</a>
-          <a v-if="hasHours" href="#hours" class="text-sm font-medium hover:text-(--brand-ink) transition-colors">Hours</a>
-          <a href="#contact" class="text-sm font-medium hover:text-(--brand-ink) transition-colors">Contact</a>
-          <UButton :to="formatTel(phone)" color="primary" class="bg-(--brand) hover:bg-(--brand-dark) text-white font-semibold px-6 rounded-lg">
-            Call Now
+        <nav class="hidden md:flex md:items-center md:gap-8">
+          <a v-for="link in navLinks" :key="link.name" :href="link.href" 
+            class="text-sm font-medium text-slate-600 transition-colors hover:text-(--brand-ink)">
+            {{ link.name }}
+          </a>
+          <UButton v-if="b.phone" :to="`tel:${b.phone}`" color="neutral" variant="solid" size="md" 
+            class="bg-(--brand) hover:bg-(--brand-dark) text-white rounded-full px-6">
+            Call Office
           </UButton>
-        </div>
+        </nav>
 
-        <!-- Mobile Toggle -->
-        <button 
-          class="md:hidden p-2 text-slate-600 hover:text-(--brand-ink) outline-hidden" 
-          @click="toggleMenu"
-          aria-label="Toggle menu"
-          :aria-expanded="isMenuOpen"
-          aria-controls="mobile-menu"
-        >
-          <UIcon :name="isMenuOpen ? icons.close : icons.menu" class="size-7" />
+        <!-- Mobile Menu Toggle -->
+        <button class="md:hidden p-2 text-slate-600 focus:outline-hidden" @click="mobileMenuOpen = !mobileMenuOpen"
+          :aria-expanded="mobileMenuOpen" aria-controls="mobile-menu">
+          <span class="sr-only">Toggle menu</span>
+          <UIcon :name="mobileMenuOpen ? 'i-lucide-x' : 'i-lucide-menu'" class="size-7" />
         </button>
-      </nav>
+      </div>
 
-      <!-- Mobile Menu -->
+      <!-- Mobile Nav -->
       <Transition
         enter-active-class="transition duration-200 ease-out"
         enter-from-class="opacity-0 -translate-y-4"
@@ -282,407 +260,414 @@ const faqs = computed(() => {
         leave-from-class="opacity-100 translate-y-0"
         leave-to-class="opacity-0 -translate-y-4"
       >
-        <div v-if="isMenuOpen" id="mobile-menu" class="absolute top-full left-0 w-full bg-white border-b border-slate-100 shadow-xl md:hidden">
-          <div class="flex flex-col p-6 gap-6">
-            <a href="#about" @click="closeMenu" class="text-lg font-medium">About</a>
-            <a href="#services" @click="closeMenu" class="text-lg font-medium">Services</a>
-            <a v-if="hasHours" href="#hours" @click="closeMenu" class="text-lg font-medium">Hours</a>
-            <a href="#contact" @click="closeMenu" class="text-lg font-medium">Contact</a>
-            <UButton :to="formatTel(phone)" block color="primary" class="bg-(--brand) text-white py-4 text-lg">
-              Call Now
-            </UButton>
+        <div v-if="mobileMenuOpen" id="mobile-menu" class="absolute inset-x-0 top-18 z-40 bg-white border-b border-slate-100 shadow-xl md:hidden">
+          <div class="space-y-1 px-4 pt-2 pb-6">
+            <a v-for="link in navLinks" :key="link.name" :href="link.href"
+              @click="mobileMenuOpen = false"
+              class="block rounded-md px-3 py-4 text-base font-medium text-slate-900 hover:bg-slate-50 active:bg-slate-100">
+              {{ link.name }}
+            </a>
+            <div class="mt-4 px-3">
+              <UButton v-if="b.phone" :to="`tel:${b.phone}`" block size="lg" 
+                class="bg-(--brand) hover:bg-(--brand-dark) text-white rounded-xl">
+                Call Us Now
+              </UButton>
+            </div>
           </div>
         </div>
       </Transition>
     </header>
 
-    <main id="main-content">
-      <!-- Hero Section -->
-      <section class="relative overflow-hidden bg-slate-950 text-white">
+    <main>
+      <!-- Hero -->
+      <section class="relative flex min-h-[85dvh] items-center overflow-hidden bg-slate-900">
         <div class="absolute inset-0 z-0 opacity-40">
-          <img 
-            v-if="b?.thumbnail" 
-            :src="b.thumbnail" 
-            :alt="businessName"
-            class="w-full h-full object-cover"
-            fetchpriority="high"
-            decoding="async"
-            referrerpolicy="no-referrer"
-          />
-          <img 
-            v-else
-            src="https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&q=80&w=2000" 
-            alt="Law office background"
-            class="w-full h-full object-cover"
-            fetchpriority="high"
-            decoding="async"
-          />
-          <div class="absolute inset-0 bg-linear-to-b from-slate-950/80 via-slate-950/60 to-slate-950"></div>
+          <img :src="stockHero" alt="Professional Law Library" class="h-full w-full object-cover" 
+            fetchpriority="high" loading="eager" referrerpolicy="no-referrer" />
+          <div class="absolute inset-0 bg-linear-to-b from-slate-900/80 via-slate-900/40 to-slate-900"></div>
         </div>
 
-        <div class="relative z-10 max-w-7xl mx-auto px-4 py-20 md:py-32 lg:py-44">
+        <div class="mx-auto w-full max-w-7xl px-4 py-24 sm:px-6 lg:px-8 relative z-10">
           <div class="max-w-3xl">
-            <UBadge v-if="category" color="primary" variant="subtle" class="mb-6 px-3 py-1 text-sm bg-white/10 text-blue-200 border-none">
-              {{ category }}
-            </UBadge>
-            <h1 class="text-4xl md:text-6xl lg:text-7xl font-extrabold tracking-tight mb-8 text-balance">
-              {{ businessName }}
+            <div class="mb-6 inline-flex items-center gap-2 rounded-full bg-amber-500/10 px-4 py-1.5 text-sm font-semibold text-amber-400 backdrop-blur-xs">
+              <UIcon name="i-lucide-award" class="size-4" />
+              <span>Innovative Advocacy in Lahore</span>
+            </div>
+            <h1 class="text-4xl font-extrabold tracking-tight text-white sm:text-6xl lg:text-7xl text-balance">
+              {{ b.title }}
             </h1>
-            <p class="text-xl md:text-2xl text-slate-300 mb-10 leading-relaxed text-pretty">
-              Strategic advocacy and innovative legal solutions for Lahore's most complex challenges. Dedicated to professional excellence in every case.
+            <p class="mt-8 text-xl leading-relaxed text-slate-300 text-pretty">
+              Comprehensive legal solutions built on integrity, innovation, and a commitment to justice. 
+              Serving clients in {{ b.city }} with modern expertise and dedicated representation.
             </p>
-            <div class="flex flex-col sm:flex-row gap-4">
-              <UButton v-if="phone" :to="formatTel(phone)" size="xl" class="bg-(--brand) hover:bg-(--brand-dark) text-white font-bold px-10 py-4 rounded-xl shadow-lg">
-                Consult an Advocate
+            <div class="mt-10 flex flex-wrap gap-4">
+              <UButton v-if="b.phone" :to="`tel:${b.phone}`" size="xl" 
+                class="bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold rounded-xl shadow-lg px-8 py-4">
+                Consult With Us
               </UButton>
-              <UButton v-if="hasLocation" :to="directionsUrl" target="_blank" variant="outline" size="xl" class="border-white/30 text-white hover:bg-white/10 px-10 py-4 rounded-xl backdrop-blur-sm">
-                Visit Our Office
+              <UButton to="#about" variant="ghost" size="xl" 
+                class="text-white hover:bg-white/10 rounded-xl px-8 py-4 border border-white/20">
+                Our Firm
               </UButton>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Highlights Bar -->
-      <section class="bg-white border-b border-slate-100">
-        <div class="max-w-7xl mx-auto px-4 py-8">
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-8">
-            <div class="flex items-center gap-3">
-              <UIcon :name="icons.shield" class="size-8 text-(--brand-ink) shrink-0" />
-              <div>
-                <span class="block font-bold text-lg">Trusted</span>
-                <span class="text-sm text-slate-500">Legal Firm</span>
-              </div>
+      <!-- Highlights -->
+      <section class="bg-white py-12 border-b border-slate-100">
+        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div class="grid grid-cols-2 gap-8 md:grid-cols-4">
+            <div class="flex flex-col items-center text-center md:items-start md:text-left">
+              <span class="text-sm font-bold uppercase tracking-widest text-amber-600">Location</span>
+              <span class="mt-2 text-lg font-medium text-slate-900">{{ b.city }}, {{ b.country }}</span>
             </div>
-            <div v-if="city" class="flex items-center gap-3">
-              <UIcon :name="icons.map" class="size-8 text-(--brand-ink) shrink-0" />
-              <div>
-                <span class="block font-bold text-lg">{{ city }}</span>
-                <span class="text-sm text-slate-500">Primary Location</span>
-              </div>
+            <div class="flex flex-col items-center text-center md:items-start md:text-left">
+              <span class="text-sm font-bold uppercase tracking-widest text-amber-600">Expertise</span>
+              <span class="mt-2 text-lg font-medium text-slate-900">{{ b.category }}</span>
             </div>
-            <div v-if="mounted && today && hasHours" class="flex items-center gap-3">
-              <UIcon :name="icons.clock" class="size-8 text-(--brand-ink) shrink-0" />
-              <div>
-                <span class="block font-bold text-lg">Today</span>
-                <span class="text-sm text-slate-500">{{ b?.open_hours?.[today]?.[0] || 'Closed' }}</span>
-              </div>
+            <div class="flex flex-col items-center text-center md:items-start md:text-left">
+              <span class="text-sm font-bold uppercase tracking-widest text-amber-600">Availability</span>
+              <span class="mt-2 text-lg font-medium text-slate-900">Mon - Sat, 9am - 5pm</span>
             </div>
-            <div class="flex items-center gap-3">
-              <UIcon :name="icons.check" class="size-8 text-(--brand-ink) shrink-0" />
-              <div>
-                <span class="block font-bold text-lg">Innovative</span>
-                <span class="text-sm text-slate-500">Legal Approach</span>
-              </div>
+            <div class="flex flex-col items-center text-center md:items-start md:text-left">
+              <span class="text-sm font-bold uppercase tracking-widest text-amber-600">Client Focus</span>
+              <span class="mt-2 text-lg font-medium text-slate-900">Result Oriented</span>
             </div>
           </div>
         </div>
       </section>
 
       <!-- About Section -->
-      <section id="about" class="py-20 md:py-32 scroll-mt-20">
-        <div class="max-w-7xl mx-auto px-4">
-          <div class="grid lg:grid-cols-2 gap-16 items-center">
-            <div class="order-2 lg:order-1">
-              <div class="relative rounded-2xl overflow-hidden shadow-2xl aspect-4/3">
-                <img 
-                  v-if="b?.thumbnail"
-                  :src="b.thumbnail" 
-                  class="w-full h-full object-cover" 
-                  loading="lazy" 
-                  decoding="async"
-                  referrerpolicy="no-referrer"
-                />
-                <img 
-                  v-else
-                  src="https://images.unsplash.com/photo-1505664194779-8beaceb93744?auto=format&fit=crop&q=80&w=1200" 
-                  class="w-full h-full object-cover" 
-                  loading="lazy" 
-                  decoding="async"
-                />
-                <div class="absolute inset-0 bg-linear-to-tr from-(--brand-ink)/40 to-transparent"></div>
+      <section id="about" class="scroll-mt-24 py-24 bg-slate-50">
+        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div class="grid gap-16 lg:grid-cols-2 items-center">
+            <div class="relative">
+              <div class="aspect-4/5 overflow-hidden rounded-3xl shadow-2xl">
+                <img :src="stockConsult" alt="Legal consultation" class="h-full w-full object-cover" loading="lazy" referrerpolicy="no-referrer" />
+              </div>
+              <div class="absolute -bottom-6 -right-6 hidden sm:block size-48 overflow-hidden rounded-2xl border-8 border-white shadow-xl">
+                <img :src="stockCity" alt="Lahore Office District" class="h-full w-full object-cover" loading="lazy" referrerpolicy="no-referrer" />
               </div>
             </div>
-            <div class="order-1 lg:order-2">
-              <h2 class="text-blue-600 font-bold uppercase tracking-widest text-sm mb-4">Firm Overview</h2>
-              <h3 class="text-3xl md:text-4xl font-extrabold mb-6 leading-tight">
-                Innovative Advocacy for Modern Legal Challenges
-              </h3>
-              <div class="space-y-6 text-lg text-slate-600 leading-relaxed">
-                <p>
-                  {{ businessName }} is a premier legal firm based in Lahore, Pakistan. We specialize in providing forward-thinking legal strategies that adapt to the evolving complexities of the legal landscape.
-                </p>
-                <p v-if="b?.complete_address?.borough">
-                  Our presence in {{ b.complete_address.borough }} allows us to stay deeply connected to the pulse of the city, offering accessible and professional advocacy to individuals and businesses alike.
-                </p>
-                <p>
-                  We believe in a client-centric approach, ensuring that every case is handled with the utmost integrity, precision, and dedication to achieving the best possible outcome.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Services Section -->
-      <section id="services" class="py-20 md:py-32 bg-slate-50 scroll-mt-20">
-        <div class="max-w-7xl mx-auto px-4">
-          <div class="text-center max-w-3xl mx-auto mb-16">
-            <h2 class="text-blue-600 font-bold uppercase tracking-widest text-sm mb-4">Areas of Expertise</h2>
-            <p class="text-3xl md:text-4xl font-extrabold mb-6">Comprehensive Legal Services</p>
-            <p class="text-lg text-slate-500">Delivering professional excellence across diverse legal categories with a focus on strategic results.</p>
-          </div>
-
-          <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
-            <div v-for="service in services" :key="service.title" class="bg-white p-8 rounded-2xl shadow-sm hover:shadow-md transition-all duration-300 group">
-              <div class="size-14 bg-(--brand-soft) rounded-xl flex items-center justify-center mb-6 group-hover:bg-(--brand) transition-colors">
-                <UIcon :name="service.icon" class="size-7 text-(--brand-ink) group-hover:text-white" />
-              </div>
-              <h4 class="text-xl font-bold mb-3">{{ service.title }}</h4>
-              <p class="text-slate-500 leading-relaxed">{{ service.desc }}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- CTA Band -->
-      <section class="py-16 md:py-24 bg-(--brand) text-white text-center">
-        <div class="max-w-4xl mx-auto px-4">
-          <h2 class="text-3xl md:text-5xl font-extrabold mb-8">Ready to Discuss Your Case?</h2>
-          <p class="text-xl text-blue-100 mb-10 text-pretty">
-            Contact us today for a professional legal consultation. Our team of advocates is ready to provide the guidance you need.
-          </p>
-          <div class="flex flex-col sm:flex-row justify-center gap-4">
-            <UButton v-if="phone" :to="formatTel(phone)" size="xl" class="bg-white text-(--brand-ink) hover:bg-blue-50 font-bold px-12 py-5 rounded-xl">
-              Call {{ phone }}
-            </UButton>
-            <UButton href="#contact" size="xl" variant="outline" class="border-white/40 text-white hover:bg-white/10 px-12 py-5 rounded-xl">
-              Send a Message
-            </UButton>
-          </div>
-        </div>
-      </section>
-
-      <!-- Hours & FAQ -->
-      <section class="py-20 md:py-32">
-        <div class="max-w-7xl mx-auto px-4">
-          <div class="grid lg:grid-cols-2 gap-20">
-            <!-- Opening Hours -->
-            <div v-if="hasHours" id="hours" class="scroll-mt-20">
-              <h2 class="text-2xl font-extrabold mb-8 flex items-center gap-3">
-                <UIcon :name="icons.clock" class="text-(--brand-ink)" />
-                Office Hours
-              </h2>
-              <div class="bg-slate-50 rounded-2xl p-8">
-                <ul class="space-y-4">
-                  <li 
-                    v-for="(times, day) in b?.open_hours" 
-                    :key="day"
-                    class="flex items-center justify-between py-2 border-b border-slate-200 last:border-0"
-                    :class="{ 'text-(--brand-ink) font-bold': mounted && day === today }"
-                  >
-                    <span>{{ day }}</span>
-                    <span class="text-slate-600" :class="{ 'text-(--brand-ink)': mounted && day === today }">
-                      {{ Array.isArray(times) ? times[0] : 'Closed' }}
-                    </span>
-                  </li>
-                </ul>
-                <p class="mt-6 text-sm text-slate-500 italic">
-                  * Note: Our office is located in {{ b?.timezone || 'Pakistan' }} time zone.
-                </p>
-              </div>
-            </div>
-
-            <!-- FAQ -->
+            
             <div>
-              <h2 class="text-2xl font-extrabold mb-8 flex items-center gap-3">
-                <UIcon :name="icons.briefcase" class="text-(--brand-ink)" />
-                Common Questions
-              </h2>
-              <div class="space-y-4">
-                <details v-for="(faq, idx) in faqs" :key="idx" class="group bg-white border border-slate-200 rounded-xl overflow-hidden">
-                  <summary class="flex items-center justify-between p-5 cursor-pointer font-bold list-none hover:bg-slate-50 transition-colors">
-                    {{ faq.q }}
-                    <UIcon :name="icons.chevron" class="size-5 transition-transform group-open:rotate-90" />
-                  </summary>
-                  <div class="p-5 pt-0 text-slate-600 border-t border-slate-100">
-                    {{ faq.a }}
+              <h2 class="text-sm font-bold uppercase tracking-widest text-amber-600">Our Professional Legacy</h2>
+              <p class="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+                Redefining Advocacy with Innovative Legal Solutions
+              </p>
+              <div class="mt-8 space-y-6 text-lg text-slate-600 leading-relaxed">
+                <p>
+                  {{ b.title }} is a distinguished law firm situated in {{ b.city }}, Pakistan. Our firm was established on the principles of thorough research, strategic thinking, and a commitment to protecting the rights of our clients through innovative legal pathways.
+                </p>
+                <p>
+                  Located near the Secretariat choak, we are strategically positioned to handle diverse legal matters ranging from civil litigation to corporate consultation. We believe that every legal challenge requires a unique, well-researched perspective, which is why we emphasize "innovation" in our practice.
+                </p>
+                <p>
+                  Whether you are seeking consultation on commercial contracts or requiring representation in judicial proceedings, our team of dedicated advocates brings professional rigor and a client-first approach to every case.
+                </p>
+              </div>
+              <div class="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2">
+                <div class="flex items-start gap-3">
+                  <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                    <UIcon name="i-lucide-check-circle" class="size-6" />
                   </div>
-                </details>
+                  <div>
+                    <h3 class="font-bold text-slate-900">Personalized Strategy</h3>
+                    <p class="text-sm text-slate-500">Every client receives a custom legal roadmap.</p>
+                  </div>
+                </div>
+                <div class="flex items-start gap-3">
+                  <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                    <UIcon name="i-lucide-search" class="size-6" />
+                  </div>
+                  <div>
+                    <h3 class="font-bold text-slate-900">Research Driven</h3>
+                    <p class="text-sm text-slate-500">Decisions backed by rigorous case law study.</p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Map & Location -->
-      <section v-if="hasLocation || b?.address" class="py-20 md:py-32 bg-slate-50">
-        <div class="max-w-7xl mx-auto px-4">
-          <div class="text-center mb-16">
-            <h2 class="text-3xl md:text-4xl font-extrabold mb-4">Our Location</h2>
-            <p class="text-lg text-slate-500 max-w-2xl mx-auto">
-              {{ b?.address }}
-            </p>
+      <!-- Services -->
+      <section id="services" class="scroll-mt-24 py-24 bg-white">
+        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div class="text-center max-w-3xl mx-auto mb-16">
+            <h2 class="text-sm font-bold uppercase tracking-widest text-amber-600">Areas of Practice</h2>
+            <p class="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Comprehensive Legal Representation</p>
+            <p class="mt-6 text-lg text-slate-600">As a full-service law firm, we provide expert guidance across multiple legal disciplines, ensuring your interests are protected at every level.</p>
+          </div>
+
+          <div class="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="group relative rounded-2xl border border-slate-100 bg-slate-50 p-8 transition-all hover:shadow-xl hover:border-amber-200">
+              <div class="mb-6 inline-flex size-12 items-center justify-center rounded-xl bg-slate-900 text-white transition-transform group-hover:scale-110">
+                <UIcon name="i-lucide-gavel" class="size-7" />
+              </div>
+              <h3 class="text-xl font-bold text-slate-900">Civil Litigation</h3>
+              <p class="mt-4 text-slate-600 leading-relaxed">Dedicated advocacy for property disputes, contract enforcement, and civil rights matters in Lahore's judicial system.</p>
+            </div>
+
+            <div class="group relative rounded-2xl border border-slate-100 bg-slate-50 p-8 transition-all hover:shadow-xl hover:border-amber-200">
+              <div class="mb-6 inline-flex size-12 items-center justify-center rounded-xl bg-slate-900 text-white transition-transform group-hover:scale-110">
+                <UIcon name="i-lucide-briefcase" class="size-7" />
+              </div>
+              <h3 class="text-xl font-bold text-slate-900">Corporate & Commercial</h3>
+              <p class="mt-4 text-slate-600 leading-relaxed">Providing businesses with legal frameworks, regulatory compliance support, and innovative contractual solutions.</p>
+            </div>
+
+            <div class="group relative rounded-2xl border border-slate-100 bg-slate-50 p-8 transition-all hover:shadow-xl hover:border-amber-200">
+              <div class="mb-6 inline-flex size-12 items-center justify-center rounded-xl bg-slate-900 text-white transition-transform group-hover:scale-110">
+                <UIcon name="i-lucide-users" class="size-7" />
+              </div>
+              <h3 class="text-xl font-bold text-slate-900">Family & Personal Law</h3>
+              <p class="mt-4 text-slate-600 leading-relaxed">Sensitive handling of personal legal matters, including inheritance, family disputes, and documentation.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Mid CTA -->
+      <section class="bg-(--brand) py-20 text-white">
+        <div class="mx-auto max-w-7xl px-4 text-center sm:px-6 lg:px-8">
+          <h2 class="text-3xl font-bold sm:text-4xl">Secure Your Legal Future Today</h2>
+          <p class="mt-6 text-xl text-slate-300 max-w-2xl mx-auto">
+            Legal challenges don't wait. Our innovative approach provides the clarity and direction you need to move forward with confidence.
+          </p>
+          <div class="mt-10 flex flex-wrap justify-center gap-4">
+            <UButton v-if="b.phone" :to="`tel:${b.phone}`" size="xl" 
+              class="bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold rounded-xl px-10">
+              Start Your Consultation
+            </UButton>
+            <UButton to="#contact" variant="ghost" size="xl" 
+              class="text-white border border-white/20 hover:bg-white/10 rounded-xl px-10">
+              Send Message
+            </UButton>
+          </div>
+        </div>
+      </section>
+
+      <!-- Gallery -->
+      <section v-if="galleryImages.length > 0" class="py-24 bg-white">
+        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div class="mb-12">
+            <h2 class="text-sm font-bold uppercase tracking-widest text-amber-600">Firm Gallery</h2>
+            <p class="mt-2 text-3xl font-bold text-slate-900">Inside Our Practice</p>
+          </div>
+          <div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+            <div v-for="(img, idx) in galleryImages" :key="idx" 
+              class="group relative aspect-square overflow-hidden rounded-2xl bg-slate-100 shadow-sm">
+              <img :src="img" :alt="`Gallery image ${idx + 1}`" class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" 
+                loading="lazy" referrerpolicy="no-referrer" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Hours & Location -->
+      <section id="location" class="scroll-mt-24 py-24 bg-slate-50">
+        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div class="grid gap-12 lg:grid-cols-2">
+            <div>
+              <h2 class="text-sm font-bold uppercase tracking-widest text-amber-600">Visit Our Office</h2>
+              <p class="mt-4 text-3xl font-bold text-slate-900">Conveniently Located in Gunj</p>
+              <p class="mt-6 text-lg text-slate-600">Our office is situated near the Secretariat choak on Shah Kamal Road, making it easily accessible for clients throughout Lahore.</p>
+              
+              <div class="mt-10 space-y-8">
+                <div class="flex items-start gap-4">
+                  <div class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm text-(--brand-ink)">
+                    <UIcon name="i-lucide-map-pin" class="size-6" />
+                  </div>
+                  <div>
+                    <h3 class="text-lg font-bold text-slate-900">Office Address</h3>
+                    <p class="mt-1 text-slate-600 leading-relaxed">{{ b.address }}</p>
+                    <a :href="externalMapsUrl" target="_blank" rel="noopener noreferrer" 
+                      class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-amber-600 hover:text-amber-700">
+                      Get Driving Directions <UIcon name="i-lucide-external-link" class="size-4" />
+                    </a>
+                  </div>
+                </div>
+
+                <div class="flex items-start gap-4">
+                  <div class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm text-(--brand-ink)">
+                    <UIcon name="i-lucide-clock" class="size-6" />
+                  </div>
+                  <div class="w-full">
+                    <h3 class="text-lg font-bold text-slate-900">Standard Office Hours</h3>
+                    <div class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div v-for="(hours, day) in b.hours" :key="day" 
+                        class="flex justify-between rounded-lg px-3 py-2 text-sm"
+                        :class="[isMounted && todayDay === day ? 'bg-amber-100 text-amber-900 font-bold' : 'bg-white text-slate-600 border border-slate-100']">
+                        <span>{{ day }}</span>
+                        <span>{{ Array.isArray(hours) ? hours[0] : 'Closed' }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="h-[500px] overflow-hidden rounded-3xl shadow-xl bg-white border border-slate-100 p-2">
+              <iframe :src="mapsUrl" width="100%" height="100%" style="border:0;" allowfullscreen="true" loading="lazy" referrerpolicy="no-referrer-when-downgrade" class="rounded-2xl"></iframe>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ Section -->
+      <section id="faq" class="scroll-mt-24 py-24 bg-white">
+        <div class="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+          <div class="text-center mb-12">
+            <h2 class="text-sm font-bold uppercase tracking-widest text-amber-600">Common Inquiries</h2>
+            <p class="mt-2 text-3xl font-bold text-slate-900">Frequently Asked Questions</p>
           </div>
           
-          <div class="grid lg:grid-cols-12 gap-8 items-start">
-            <div class="lg:col-span-8 h-96 lg:h-[500px] rounded-3xl overflow-hidden shadow-sm border border-slate-200 bg-slate-200">
-              <iframe 
-                v-if="googleMapsEmbedUrl"
-                :src="googleMapsEmbedUrl" 
-                class="w-full h-full border-0" 
-                allowfullscreen 
-                loading="lazy" 
-                referrerpolicy="no-referrer-when-downgrade"
-              ></iframe>
-            </div>
-            <div class="lg:col-span-4 bg-white p-8 rounded-3xl shadow-sm border border-slate-200">
-              <h3 class="text-xl font-bold mb-6">Contact Details</h3>
-              <div class="space-y-6">
-                <div v-if="phone" class="flex gap-4">
-                  <div class="size-10 bg-blue-50 rounded-lg flex items-center justify-center shrink-0">
-                    <UIcon :name="icons.phone" class="text-blue-600" />
-                  </div>
-                  <div>
-                    <span class="block text-sm text-slate-500">Phone Number</span>
-                    <a :href="formatTel(phone)" class="font-bold hover:text-blue-600">{{ phone }}</a>
-                  </div>
-                </div>
-                <div v-if="b?.address" class="flex gap-4">
-                  <div class="size-10 bg-blue-50 rounded-lg flex items-center justify-center shrink-0">
-                    <UIcon :name="icons.map" class="text-blue-600" />
-                  </div>
-                  <div>
-                    <span class="block text-sm text-slate-500">Address</span>
-                    <p class="font-bold">{{ b.address }}</p>
-                  </div>
-                </div>
-              </div>
-              <UButton :to="directionsUrl" target="_blank" block size="lg" class="mt-10 bg-slate-900 hover:bg-black text-white font-bold py-4 rounded-xl">
-                Get Directions
-              </UButton>
-            </div>
+          <div class="space-y-4">
+            <details class="group rounded-2xl border border-slate-100 bg-slate-50 p-6 [&_summary::-webkit-details-marker]:hidden">
+              <summary class="flex cursor-pointer items-center justify-between gap-4">
+                <h3 class="text-lg font-bold text-slate-900">Do you offer initial legal consultations?</h3>
+                <span class="shrink-0 transition duration-300 group-open:-rotate-180">
+                  <UIcon name="i-lucide-chevron-down" class="size-5" />
+                </span>
+              </summary>
+              <p class="mt-4 text-slate-600 leading-relaxed">
+                Yes, we provide professional legal consultations. We recommend booking an appointment in advance so our advocates can thoroughly review your specific situation before the meeting.
+              </p>
+            </details>
+
+            <details class="group rounded-2xl border border-slate-100 bg-slate-50 p-6 [&_summary::-webkit-details-marker]:hidden">
+              <summary class="flex cursor-pointer items-center justify-between gap-4">
+                <h3 class="text-lg font-bold text-slate-900">What areas of law do you specialize in?</h3>
+                <span class="shrink-0 transition duration-300 group-open:-rotate-180">
+                  <UIcon name="i-lucide-chevron-down" class="size-5" />
+                </span>
+              </summary>
+              <p class="mt-4 text-slate-600 leading-relaxed">
+                Advocates Innovative Lawyers Form handles a wide range of civil, corporate, and family law matters. We are particularly recognized for our innovative research-led approach to complex litigation.
+              </p>
+            </details>
+
+            <details class="group rounded-2xl border border-slate-100 bg-slate-50 p-6 [&_summary::-webkit-details-marker]:hidden">
+              <summary class="flex cursor-pointer items-center justify-between gap-4">
+                <h3 class="text-lg font-bold text-slate-900">Are you open on weekends?</h3>
+                <span class="shrink-0 transition duration-300 group-open:-rotate-180">
+                  <UIcon name="i-lucide-chevron-down" class="size-5" />
+                </span>
+              </summary>
+              <p class="mt-4 text-slate-600 leading-relaxed">
+                Our office is open on Saturdays from 9:00 AM to 5:00 PM. We are closed on Sundays, but you can always leave us an email or message, and we will respond during our business hours.
+              </p>
+            </details>
+
+            <details class="group rounded-2xl border border-slate-100 bg-slate-50 p-6 [&_summary::-webkit-details-marker]:hidden">
+              <summary class="flex cursor-pointer items-center justify-between gap-4">
+                <h3 class="text-lg font-bold text-slate-900">Where is your office located?</h3>
+                <span class="shrink-0 transition duration-300 group-open:-rotate-180">
+                  <UIcon name="i-lucide-chevron-down" class="size-5" />
+                </span>
+              </summary>
+              <p class="mt-4 text-slate-600 leading-relaxed">
+                We are located at Office #01 on Shah Kamal Road, near the Umer Boys Hostel and the Secretariat choak in Gunj, Lahore. You can find precise directions in our location section above.
+              </p>
+            </details>
           </div>
         </div>
       </section>
 
       <!-- Contact Section -->
-      <section id="contact" class="py-20 md:py-32 scroll-mt-20">
-        <div class="max-w-7xl mx-auto px-4">
-          <div class="grid lg:grid-cols-2 gap-20">
+      <section id="contact" class="scroll-mt-24 py-24 bg-slate-900 text-white">
+        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div class="grid gap-16 lg:grid-cols-2">
             <div>
-              <h2 class="text-3xl md:text-5xl font-extrabold mb-8">Get in Touch</h2>
-              <p class="text-xl text-slate-600 mb-12">
-                Have a legal question? Please fill out the form or contact us directly. Our legal team will review your enquiry.
-              </p>
+              <h2 class="text-sm font-bold uppercase tracking-widest text-amber-500">Contact Us</h2>
+              <p class="mt-4 text-4xl font-bold tracking-tight">Speak With a Professional Advocate</p>
+              <p class="mt-6 text-lg text-slate-400">Whether you're facing a legal dispute or seeking proactive legal advice, our team is here to provide the innovation and advocacy your case deserves.</p>
               
-              <div class="grid sm:grid-cols-2 gap-8">
-                <div class="p-6 bg-slate-50 rounded-2xl">
-                  <UIcon :name="icons.phone" class="size-8 text-(--brand-ink) mb-4" />
-                  <h4 class="font-bold mb-1">Call Us</h4>
-                  <a v-if="phone" :href="formatTel(phone)" class="text-slate-600 hover:text-(--brand-ink)">{{ phone }}</a>
-                  <span v-else class="text-slate-400">Not available</span>
+              <div class="mt-12 space-y-8">
+                <a v-if="b.phone" :href="`tel:${b.phone}`" class="flex items-center gap-6 group">
+                  <div class="flex size-14 items-center justify-center rounded-2xl bg-slate-800 text-amber-500 transition-colors group-hover:bg-amber-500 group-hover:text-slate-900">
+                    <UIcon name="i-lucide-phone" class="size-7" />
+                  </div>
+                  <div>
+                    <p class="text-sm text-slate-400">Call Us Directly</p>
+                    <p class="text-2xl font-bold">{{ b.phone }}</p>
+                  </div>
+                </a>
+
+                <div v-if="b.email" class="flex items-center gap-6">
+                  <div class="flex size-14 items-center justify-center rounded-2xl bg-slate-800 text-amber-500">
+                    <UIcon name="i-lucide-mail" class="size-7" />
+                  </div>
+                  <div>
+                    <p class="text-sm text-slate-400">Email Our Office</p>
+                    <p class="text-2xl font-bold">{{ b.email }}</p>
+                  </div>
                 </div>
-                <div class="p-6 bg-slate-50 rounded-2xl">
-                  <UIcon :name="icons.mail" class="size-8 text-(--brand-ink) mb-4" />
-                  <h4 class="font-bold mb-1">Email Us</h4>
-                  <a v-if="email" :href="'mailto:' + email" class="text-slate-600 hover:text-(--brand-ink) break-all">{{ email }}</a>
-                  <span v-else class="text-slate-400">Direct enquiry via form</span>
+
+                <div class="flex items-center gap-6">
+                  <div class="flex size-14 items-center justify-center rounded-2xl bg-slate-800 text-amber-500">
+                    <UIcon name="i-lucide-map" class="size-7" />
+                  </div>
+                  <div>
+                    <p class="text-sm text-slate-400">Visit Lahore Office</p>
+                    <p class="text-xl font-bold">{{ b.city }}, Pakistan</p>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Contact Form -->
-            <div class="bg-white p-8 md:p-12 rounded-3xl shadow-2xl border border-slate-100">
-              <div v-if="submissionStatus === 'success'" class="text-center py-12" aria-live="polite">
-                <UIcon :name="icons.check" class="size-16 text-green-500 mb-6" />
-                <h3 class="text-2xl font-bold mb-4">Request Prepared</h3>
-                <p class="text-slate-600 mb-8">
-                  Your email application should have opened. If it did not, please contact us directly at {{ email || phone }}.
-                </p>
-                <UButton @click="submissionStatus = 'idle'" color="gray" variant="ghost">Send another message</UButton>
-              </div>
-
-              <form v-else @submit.prevent="handleContactSubmit" class="space-y-6">
+            <div class="rounded-3xl bg-white p-8 text-slate-900 shadow-2xl">
+              <h3 class="text-2xl font-bold mb-2">Inquiry Form</h3>
+              <p class="text-slate-500 mb-8">This form prepares an email message for our office in your default email app.</p>
+              
+              <form @submit.prevent="handleContact" class="space-y-5">
                 <!-- Honeypot -->
                 <div class="hidden" aria-hidden="true">
-                  <input v-model="form.website" type="text" name="website" tabindex="-1" autocomplete="off" />
+                  <input v-model="form.website" tabindex="-1" autocomplete="off" type="text" />
                 </div>
 
-                <div>
-                  <label for="name" class="block text-sm font-bold mb-2">Full Name *</label>
-                  <input 
-                    id="name"
-                    v-model="form.name" 
-                    type="text" 
-                    required 
-                    maxlength="100"
-                    placeholder="John Doe"
-                    class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-(--brand) focus:border-transparent outline-hidden transition-all"
-                    :aria-invalid="!!formErrors.name"
-                    aria-describedby="name-error"
-                  />
-                  <p v-if="formErrors.name" id="name-error" class="text-red-500 text-xs mt-1">{{ formErrors.name }}</p>
-                </div>
-
-                <div class="grid md:grid-cols-2 gap-6">
-                  <div>
-                    <label for="email" class="block text-sm font-bold mb-2">Email Address *</label>
-                    <input 
-                      id="email"
-                      v-model="form.email" 
-                      type="email" 
-                      required 
-                      maxlength="254"
-                      placeholder="john@example.com"
-                      class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-(--brand) focus:border-transparent outline-hidden transition-all"
-                      :aria-invalid="!!formErrors.email"
-                      aria-describedby="email-error"
-                    />
-                    <p v-if="formErrors.email" id="email-error" class="text-red-500 text-xs mt-1">{{ formErrors.email }}</p>
+                <div class="grid gap-5 sm:grid-cols-2">
+                  <div class="space-y-2">
+                    <label for="name" class="text-sm font-bold text-slate-700">Full Name</label>
+                    <input id="name" v-model="form.name" type="text" required maxlength="100" autocomplete="name"
+                      class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 transition-all focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 outline-hidden"
+                      :class="{'border-red-500': formErrors.name}" />
+                    <p v-if="formErrors.name" class="text-xs text-red-500" aria-live="polite">{{ formErrors.name }}</p>
                   </div>
-                  <div>
-                    <label for="tel" class="block text-sm font-bold mb-2">Phone (Optional)</label>
-                    <input 
-                      id="tel"
-                      v-model="form.phone" 
-                      type="tel" 
-                      maxlength="30"
-                      placeholder="+92 000 0000000"
-                      class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-(--brand) focus:border-transparent outline-hidden transition-all"
-                    />
+                  <div class="space-y-2">
+                    <label for="email" class="text-sm font-bold text-slate-700">Email Address</label>
+                    <input id="email" v-model="form.email" type="email" required maxlength="254" autocomplete="email"
+                      class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 transition-all focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 outline-hidden"
+                      :class="{'border-red-500': formErrors.email}" />
+                    <p v-if="formErrors.email" class="text-xs text-red-500" aria-live="polite">{{ formErrors.email }}</p>
                   </div>
                 </div>
 
-                <div>
-                  <label for="message" class="block text-sm font-bold mb-2">Message *</label>
-                  <textarea 
-                    id="message"
-                    v-model="form.message" 
-                    required 
-                    rows="5" 
-                    maxlength="2000"
-                    placeholder="How can we help you?"
-                    class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-(--brand) focus:border-transparent outline-hidden transition-all resize-none"
-                    :aria-invalid="!!formErrors.message"
-                    aria-describedby="message-error"
-                  ></textarea>
-                  <p v-if="formErrors.message" id="message-error" class="text-red-500 text-xs mt-1">{{ formErrors.message }}</p>
+                <div class="space-y-2">
+                  <label for="phone" class="text-sm font-bold text-slate-700">Phone Number (Optional)</label>
+                  <input id="phone" v-model="form.phone" type="tel" maxlength="30" autocomplete="tel"
+                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 transition-all focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 outline-hidden" />
                 </div>
 
-                <div class="pt-4">
-                  <UButton 
-                    type="submit" 
-                    block 
-                    size="xl" 
-                    :loading="submissionStatus === 'sending'"
-                    class="bg-(--brand) hover:bg-(--brand-dark) text-white font-bold py-4 rounded-xl shadow-lg"
-                  >
-                    Open Email Application
-                  </UButton>
-                  <p class="text-xs text-slate-400 text-center mt-4">
-                    This form opens your email app with your message ready to send.
-                  </p>
+                <div class="space-y-2">
+                  <label for="message" class="text-sm font-bold text-slate-700">Brief Message or Case Inquiry</label>
+                  <textarea id="message" v-model="form.message" required rows="4" maxlength="2000"
+                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 transition-all focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 outline-hidden resize-none"
+                    :class="{'border-red-500': formErrors.message}"></textarea>
+                  <p v-if="formErrors.message" class="text-xs text-red-500" aria-live="polite">{{ formErrors.message }}</p>
+                </div>
+
+                <UButton type="submit" block size="xl" :disabled="submissionStatus === 'sending'"
+                  class="bg-(--brand) hover:bg-(--brand-dark) text-white font-bold rounded-xl py-4 shadow-lg disabled:opacity-70">
+                  <UIcon v-if="submissionStatus === 'sending'" name="i-lucide-loader-2" class="size-5 animate-spin mr-2" />
+                  Prepare Email Enquiry
+                </UButton>
+
+                <div v-if="submissionStatus === 'success'" class="rounded-xl bg-emerald-50 p-4 text-emerald-800 text-center" aria-live="polite">
+                  <p class="font-bold">Message Drafted Successfully</p>
+                  <p class="text-sm mt-1">Please confirm and send the email in your app. We will get back to you shortly.</p>
                 </div>
               </form>
             </div>
@@ -692,87 +677,111 @@ const faqs = computed(() => {
     </main>
 
     <!-- Footer -->
-    <footer class="bg-slate-950 text-white pt-20 pb-10">
-      <div class="max-w-7xl mx-auto px-4">
-        <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16">
+    <footer class="bg-slate-50 pt-20 pb-10 border-t border-slate-200">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div class="grid gap-12 md:grid-cols-2 lg:grid-cols-4">
           <div class="lg:col-span-1">
-            <h4 class="text-2xl font-bold mb-6 text-white">{{ businessName }}</h4>
-            <p class="text-slate-400 leading-relaxed mb-6">
-              Innovative legal advocacy in {{ city || 'Lahore' }}. Dedicated to strategic representation and professional excellence.
+            <a href="#" class="flex items-center gap-2 mb-6">
+              <div class="flex size-8 items-center justify-center rounded bg-slate-900 text-white">
+                <UIcon name="i-lucide-scale" class="size-5" />
+              </div>
+              <span class="text-xl font-bold tracking-tight text-slate-900">{{ b.title }}</span>
+            </a>
+            <p class="text-slate-500 leading-relaxed text-sm">
+              Dedicated to professional excellence and client success through innovative legal strategies and thorough advocacy in Lahore, Pakistan.
             </p>
           </div>
+
           <div>
-            <h5 class="font-bold mb-6 uppercase tracking-widest text-xs text-slate-500">Navigation</h5>
-            <ul class="space-y-4 text-slate-400">
-              <li><a href="#about" class="hover:text-white transition-colors">About Firm</a></li>
-              <li><a href="#services" class="hover:text-white transition-colors">Legal Services</a></li>
-              <li><a href="#contact" class="hover:text-white transition-colors">Consultation</a></li>
-              <li v-if="hasHours"><a href="#hours" class="hover:text-white transition-colors">Office Hours</a></li>
+            <h3 class="text-sm font-bold uppercase tracking-widest text-slate-900 mb-6">Navigation</h3>
+            <ul class="space-y-4 text-sm text-slate-500">
+              <li v-for="link in navLinks" :key="link.name">
+                <a :href="link.href" class="hover:text-(--brand-ink) transition-colors">{{ link.name }}</a>
+              </li>
             </ul>
           </div>
-          <div class="lg:col-span-2">
-            <h5 class="font-bold mb-6 uppercase tracking-widest text-xs text-slate-500">Contact Info</h5>
-            <div class="grid sm:grid-cols-2 gap-8 text-slate-400">
-              <div>
-                <p class="font-bold text-white mb-2">Address</p>
-                <p>{{ b?.address || 'Lahore, Pakistan' }}</p>
-              </div>
-              <div>
-                <p class="font-bold text-white mb-2">Direct Contact</p>
-                <p v-if="phone">T: {{ phone }}</p>
-                <p v-if="email" class="break-all">E: {{ email }}</p>
-              </div>
+
+          <div>
+            <h3 class="text-sm font-bold uppercase tracking-widest text-slate-900 mb-6">Contact Info</h3>
+            <ul class="space-y-4 text-sm text-slate-500">
+              <li v-if="b.phone" class="flex items-start gap-3">
+                <UIcon name="i-lucide-phone" class="size-5 shrink-0 text-amber-600" />
+                <span>{{ b.phone }}</span>
+              </li>
+              <li v-if="b.email" class="flex items-start gap-3">
+                <UIcon name="i-lucide-mail" class="size-5 shrink-0 text-amber-600" />
+                <span>{{ b.email }}</span>
+              </li>
+              <li class="flex items-start gap-3">
+                <UIcon name="i-lucide-map-pin" class="size-5 shrink-0 text-amber-600" />
+                <span>{{ b.address }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-bold uppercase tracking-widest text-slate-900 mb-6">Our Location</h3>
+            <div class="aspect-square rounded-xl overflow-hidden bg-slate-200 border border-slate-200">
+               <iframe :src="mapsUrl" width="100%" height="100%" style="border:0;" loading="lazy" referrerpolicy="no-referrer"></iframe>
             </div>
           </div>
         </div>
-        <div class="pt-8 border-t border-white/10 flex flex-col md:flex-row justify-between items-center gap-6 text-sm text-slate-500">
-          <p>© {{ new Date().getFullYear() }} {{ businessName }}. All rights reserved.</p>
-          <div class="flex items-center gap-6">
-            <span v-if="b?.plus_code">{{ b.plus_code }}</span>
-            <a :href="b?.link" target="_blank" rel="noopener noreferrer" class="hover:text-white">View on Google Maps</a>
-          </div>
+
+        <div class="mt-20 pt-10 border-t border-slate-200 text-center text-sm text-slate-400">
+          <p>© {{ new Date().getFullYear() }} {{ b.title }}. All rights reserved. Innovative Legal Advocacy in Lahore.</p>
         </div>
       </div>
     </footer>
 
-    <!-- Mobile Sticky Bar -->
-    <div v-if="phone || hasLocation" class="md:hidden fixed bottom-0 left-0 w-full z-50 bg-white border-t border-slate-200 px-4 py-3 pb-[env(safe-area-inset-bottom,12px)] flex gap-3 shadow-[0_-10px_30px_rgba(0,0,0,0.1)]">
-      <UButton v-if="phone" :to="formatTel(phone)" block size="lg" class="flex-1 bg-(--brand) text-white font-bold h-12">
-        <UIcon :name="icons.phone" class="mr-2" />
-        Call
+    <!-- Mobile Sticky Action Bar -->
+    <div class="fixed bottom-0 inset-x-0 z-50 md:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+12px)] flex gap-3 shadow-2xl">
+      <UButton v-if="b.phone" :to="`tel:${b.phone}`" block size="lg" 
+        class="grow bg-(--brand) hover:bg-(--brand-dark) text-white font-bold rounded-xl h-12">
+        <UIcon name="i-lucide-phone" class="mr-2" /> Call Now
       </UButton>
-      <UButton v-if="hasLocation" :to="directionsUrl" target="_blank" block size="lg" variant="outline" class="flex-1 border-(--brand) text-(--brand-ink) font-bold h-12">
-        <UIcon :name="icons.map" class="mr-2" />
-        Directions
+      <UButton :to="externalMapsUrl" target="_blank" block size="lg" variant="ghost"
+        class="grow border border-slate-200 text-slate-900 font-bold rounded-xl h-12">
+        <UIcon name="i-lucide-map" class="mr-2" /> Directions
       </UButton>
     </div>
+
+    <!-- Skip to content link for a11y -->
+    <a href="#about" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-100 focus:bg-white focus:p-4 focus:rounded-lg focus:shadow-xl focus:text-(--brand-ink) font-bold">
+      Skip to content
+    </a>
   </div>
 </template>
 
 <style>
-/* Custom Layout Utilities */
-.aspect-4\/3 {
-  aspect-ratio: 4 / 3;
-}
-.scroll-mt-20 {
-  scroll-margin-top: 5rem;
-}
-.scroll-mt-24 {
-  scroll-margin-top: 6rem;
+/* Nuxt UI Overrides & Custom Styles */
+:root {
+  --ui-primary: 15 23 42; /* Slate 900 */
 }
 
-/* Typography Enhancements */
-.text-balance {
-  text-wrap: balance;
+/* Ensure no horizontal overflow */
+body {
+  overflow-x: hidden;
 }
+
 .text-pretty {
   text-wrap: pretty;
 }
 
-/* Reduced Motion Support */
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Custom Scroll Margin for smooth anchors */
+.scroll-mt-24 {
+  scroll-margin-top: 6rem;
+}
+
+/* Layout transition for mobile menu */
 @media (prefers-reduced-motion: reduce) {
-  .scroll-smooth {
-    scroll-behavior: auto !important;
+  .transition-transform, .transition-all, .transition-colors, .group-hover\:scale-110 {
+    transition: none !important;
+    transform: none !important;
   }
 }
 </style>
+</template>
